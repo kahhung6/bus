@@ -19,8 +19,15 @@ body{margin:0;font:14px system-ui,sans-serif;display:flex;height:100vh;height:10
 #sidebar{width:340px;display:flex;flex-direction:column;border-right:1px solid var(--line);overflow:hidden}
 #map{flex:1}
 .padded{padding:10px 12px;border-bottom:1px solid var(--line)}
-h1{font-size:16px;margin:0 0 4px}
-#statusText{font-size:12px;line-height:1.5;color:var(--muted)}
+h1{font-size:16px;margin:0}
+.header-row{display:flex;justify-content:space-between;align-items:center;padding:8px 12px 0}
+#statusText{font-size:12px;line-height:1.4;color:var(--muted);padding:2px 12px 6px}
+.sheet-top{flex:none;border-bottom:1px solid var(--line)}
+#sheetHandle{display:none;justify-content:center;padding:8px 0 2px;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+#sheetHandle .grabber{width:44px;height:5px;border-radius:3px;background:#999}
+#menuPanel{max-height:45vh;overflow:auto}
+#mapToast{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:1300;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:22px;background:var(--accent);color:#fff;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.4);max-width:92vw}
+#mapToast button{padding:3px 10px;border:0;border-radius:12px;background:#fff;color:#111;cursor:pointer}
 .ok{color:#0a7a2f}.bad{color:#b3261e}.warn{color:#b26a00}
 select,button,input{font:inherit}
 #settingsPanel input{width:100%;padding:6px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
@@ -28,6 +35,7 @@ select,button,input{font:inherit}
 #usageBody{font-size:12px;line-height:1.5;margin-top:4px}
 #usageBody table{margin:4px 0}
 #settingsSave{margin-top:6px;padding:4px 12px}
+/* (the big phone layout is the last block in this stylesheet) */
 select{width:100%;padding:6px;margin-bottom:6px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px}
 label.checkbox-label{display:block;font-size:12px;margin-top:2px}
 
@@ -97,10 +105,43 @@ details summary{cursor:pointer;color:var(--accent);margin-top:6px}
 .row-head .tag.live{color:#0a7a2f}
 .row-card .plate{font-size:14px;font-weight:700}
 .endpoint-marker{width:24px;height:24px;border-radius:50%;color:#fff;font:bold 13px/24px system-ui;text-align:center;border:2px solid #fff;box-shadow:0 0 4px #000}
-@media (max-width:760px){body{flex-direction:column-reverse}#sidebar{width:100%;height:55vh;height:55dvh}#map{height:45vh;height:45dvh;flex:none}}
+/* ===== PHONE LAYOUT (screens up to 760 px wide): full-screen map + a bottom sheet you can drag ===== */
+@media (max-width:760px){
+  html,body{overscroll-behavior:none}                     /* no pull-to-refresh / rubber-band while dragging the sheet */
+  body{display:block;overflow:hidden;height:var(--app-height,100dvh)}
+  #map{position:fixed;left:0;top:0;width:100%;height:var(--app-height,100dvh)}
+  #sidebar{position:fixed;left:0;right:0;bottom:0;width:100%;height:var(--sheet-height,50vh);border-right:0;border-radius:16px 16px 0 0;
+    box-shadow:0 -2px 14px rgba(0,0,0,.35);background:var(--bg);z-index:1100;padding-bottom:env(safe-area-inset-bottom)}
+  #sidebar:not(.dragging){transition:height .22s ease}
+  .sheet-top{touch-action:none}                           /* dragging the top part moves the sheet instead of scrolling the page */
+  #sheetHandle{display:flex}
+  select,input,textarea{font-size:16px}                   /* iPhones zoom into any field smaller than 16 px */
+  .tab-button{padding:11px 4px;font-size:13px}
+  .bus-item,.suggestion{min-height:44px}
+  .icon-button{min-height:36px;min-width:36px}
+  /* "Live buses": the whole tab scrolls as one column, with the selected bus's details first */
+  #busesTab{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  #busesTab > *{flex:none}
+  #busList{max-height:none;overflow:visible}
+  #busDetail{order:-1;overflow:visible;flex:none}
+  #plannerTab,#directionsTab{overscroll-behavior:contain}
+  .stops-scroll{max-height:200px}
+}
 </style></head><body>
 <div id="sidebar">
- <div class="padded"><h1>Rapid Penang</h1><div id="statusText">Loading…</div>
+ <!-- The top part of the panel: on a phone this is the "handle" area you drag to open / close the panel -->
+ <div class="sheet-top" id="sheetTop">
+  <div id="sheetHandle" role="button" aria-label="Drag up or down, or tap, to resize the panel"><span class="grabber"></span></div>
+  <div class="header-row"><h1>Rapid Penang</h1><button class="icon-button" id="menuButton" title="Settings and data usage" aria-label="Menu">⋯</button></div>
+  <div id="statusText">Loading…</div>
+  <div class="tabs">
+   <button class="tab-button active" id="tabButtonBuses">Live buses</button>
+   <button class="tab-button" id="tabButtonPlanner">Trip planner</button>
+   <button class="tab-button" id="tabButtonDirections">Directions</button>
+  </div>
+ </div>
+ <!-- Opened with the ⋯ button -->
+ <div id="menuPanel" class="padded" hidden>
   <!-- Only shown when there is no Node server (browser mode) -->
   <details id="settingsPanel" hidden>
    <summary>Settings</summary>
@@ -112,14 +153,10 @@ details summary{cursor:pointer;color:var(--accent);margin-top:6px}
    <div class="subtle" style="margin-top:4px">The proxy is only needed if the browser can't reach data.gov.my directly (see DEPLOY.md).</div>
   </details>
   <!-- Data meter: how much internet the app is using -->
-  <details id="usagePanel">
+  <details id="usagePanel" open>
    <summary>Data usage</summary>
    <div id="usageBody" class="subtle">Waiting for the first refresh…</div>
-  </details></div>
- <div class="tabs">
-  <button class="tab-button active" id="tabButtonBuses">Live buses</button>
-  <button class="tab-button" id="tabButtonPlanner">Trip planner</button>
-  <button class="tab-button" id="tabButtonDirections">Directions</button>
+  </details>
  </div>
 
  <!-- TAB 1: live buses -->
@@ -176,6 +213,7 @@ details summary{cursor:pointer;color:var(--accent);margin-top:6px}
  </div>
 </div>
 <div id="map"></div>
+<div id="mapToast" hidden><span id="mapToastText"></span><button id="mapToastCancel">Cancel</button></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <!-- Shared logic (also used by the Node server) + the data-source layer -->
@@ -269,8 +307,121 @@ const selectedBusLayer = L.layerGroup().addTo(map);   // the big marker for the 
 const plannerLayer = L.layerGroup().addTo(map);       // everything drawn by the trip planner tab
 const directionsLayer = L.layerGroup().addTo(map);     // everything drawn by the directions tab
 
+// =====================================================================================
+// PHONE LAYOUT: the side panel is a bottom sheet over a full-screen map.
+// Three heights ("snap points"): peek (just the header + tabs), half, full. Drag the top part, flick it, or tap the handle.
+// On a computer (wide screen) none of this does anything: the panel stays on the left.
+// =====================================================================================
+const phoneQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 760px)') : { matches: false, addEventListener() {} };
+const IS_TOUCH = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches; // fingers need bigger targets
+const sheet = { state: 'half', height: 0 };
+const SHEET_FULL_GAP_PX = 56;    // a strip of map stays visible above a fully open sheet
+const SHEET_FLICK_SPEED = 0.5;   // pixels per millisecond: faster than this counts as a flick
+
+/** The visible height of the page (the on-screen keyboard and phone address bars make window.innerHeight unreliable, so prefer visualViewport). */
+const appHeight = () => (window.visualViewport && window.visualViewport.height) || window.innerHeight || 700;
+
+/** The three sheet heights in pixels. */
+function sheetSnapHeights() {
+  const app = appHeight();
+  const peek = Math.ceil(byId('sheetTop').offsetHeight || 110) + 4;
+  return { peek, half: Math.max(peek + 160, Math.round(app * 0.5)), full: Math.max(peek + 220, app - SHEET_FULL_GAP_PX) };
+}
+
+/** Which snap point to settle on after a drag: nearest to where the finger let go, or the next one in the direction of a flick. */
+function chooseSnap(height, velocity, snaps) {
+  const order = ['peek', 'half', 'full'];
+  if (Math.abs(velocity) > SHEET_FLICK_SPEED) {
+    const ahead = order.filter((name) => (velocity > 0 ? snaps[name] > height + 4 : snaps[name] < height - 4)); // velocity > 0 = moving up
+    if (ahead.length) return velocity > 0 ? ahead[0] : ahead[ahead.length - 1];
+  }
+  return order.reduce((best, name) => (Math.abs(snaps[name] - height) < Math.abs(snaps[best] - height) ? name : best), 'peek');
+}
+
+function setSheetHeight(pixels, animate = true) {
+  if (!phoneQuery.matches) return;
+  const snaps = sheetSnapHeights();
+  const clamped = Math.max(snaps.peek, Math.min(snaps.full, pixels));
+  const element = byId('sidebar');
+  element.classList.toggle('dragging', !animate);
+  element.style.setProperty('--sheet-height', clamped + 'px');
+  sheet.height = clamped;
+}
+function setSheet(state) { sheet.state = state; setSheetHeight(sheetSnapHeights()[state]); }
+/** Opens the sheet to at least this size (never closes it). */
+function ensureSheetAtLeast(state) {
+  const rank = { peek: 0, half: 1, full: 2 };
+  if (phoneQuery.matches && rank[sheet.state] < rank[state]) setSheet(state);
+}
+/** Re-fit the sheet to the current screen/header size (rotation, keyboard, header text changes). */
+function refreshSheetSize() {
+  if (!phoneQuery.matches) return;
+  document.documentElement.style.setProperty('--app-height', appHeight() + 'px');
+  setSheetHeight(sheetSnapHeights()[sheet.state], false);
+}
+/** Extra map padding so a route is fitted into the part of the map the sheet is NOT covering. */
+function mapFitPadding() {
+  return phoneQuery.matches ? { paddingTopLeft: [20, 60], paddingBottomRight: [20, (sheet.height || 0) + 20] } : { padding: [20, 20] };
+}
+function fitMap(latLngBounds, options) { map.fitBounds(latLngBounds, { ...options, ...mapFitPadding() }); }
+
+function showMapToast(text, onCancel) {
+  byId('mapToastText').textContent = text;
+  byId('mapToast').hidden = false;
+  byId('mapToastCancel').onclick = onCancel;
+}
+const hideMapToast = () => { byId('mapToast').hidden = true; };
+
+function setupSheet() {
+  byId('menuButton').onclick = () => { byId('menuPanel').hidden = !byId('menuPanel').hidden; if (!byId('menuPanel').hidden) { ensureSheetAtLeast('half'); renderUsagePanel(); } refreshSheetSize(); };
+  if (map.attributionControl && phoneQuery.matches) map.attributionControl.setPosition('topright'); // the bottom of the map is under the sheet; OpenStreetMap's credit must stay visible
+
+  const top = byId('sheetTop');
+  let drag = null;
+  top.addEventListener('pointerdown', (event) => {
+    if (!phoneQuery.matches) return;
+    drag = { id: event.pointerId, startY: event.clientY, startHeight: sheet.height || sheetSnapHeights()[sheet.state], lastY: event.clientY, lastTime: performance.now(), velocity: 0, moved: false };
+  });
+  top.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const dy = drag.startY - event.clientY;                 // positive = finger moved up
+    if (!drag.moved && Math.abs(dy) < 8) return;            // small wobble while tapping is not a drag
+    if (!drag.moved) { drag.moved = true; if (top.setPointerCapture) top.setPointerCapture(event.pointerId); }
+    setSheetHeight(drag.startHeight + dy, false);           // follow the finger, no animation
+    const now = performance.now();
+    drag.velocity = (drag.lastY - event.clientY) / Math.max(1, now - drag.lastTime); // px/ms, positive = up
+    drag.lastY = event.clientY; drag.lastTime = now;
+  });
+  const endDrag = (event) => {
+    if (!drag) return;
+    const finished = drag; drag = null;
+    if (!finished.moved) {                                  // a tap
+      if (event.target && event.target.closest && event.target.closest('#sheetHandle')) setSheet({ peek: 'half', half: 'full', full: 'peek' }[sheet.state]);
+      return;
+    }
+    setSheet(chooseSnap(sheet.height, finished.velocity, sheetSnapHeights()));
+    // the lift of the finger would also "click" whatever button it ended on: swallow that one click
+    const swallow = (clickEvent) => { clickEvent.stopPropagation(); clickEvent.preventDefault(); };
+    top.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => top.removeEventListener('click', swallow, { capture: true }), 400);
+  };
+  top.addEventListener('pointerup', endDrag);
+  top.addEventListener('pointercancel', endDrag);
+
+  // typing in a field: open the sheet fully so the field is not hidden by the keyboard
+  byId('sidebar').addEventListener('focusin', (event) => { if (event.target && event.target.tagName === 'INPUT') ensureSheetAtLeast('full'); });
+  const onResize = () => { refreshSheetSize(); map.invalidateSize && map.invalidateSize(); };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+  if (phoneQuery.addEventListener) phoneQuery.addEventListener('change', () => { refreshSheetSize(); map.invalidateSize && map.invalidateSize(); });
+  refreshSheetSize();
+  setSheet('half');
+}
+
 // ---------- startup ----------
 async function startApp() {
+  setupSheet(); // phone layout (does nothing on a wide screen)
   gtfs = await (await fetch('data.json')).json();
 
   // Server mode (Node) or browser mode (static hosting)? See backend.js.
@@ -334,12 +485,12 @@ function renderStatus() {
   const freshCount = liveBuses.filter((bus) => bus.timestamp && nowSeconds - bus.timestamp <= STALE_AFTER_SECONDS).length;
   let html = '';
   if (lastSuccessMs) {
-    html += `<span class="ok">${liveBuses.length} buses in feed (${freshCount} reported &lt;5 min ago)</span><br>`
-          + `Feed time ${new Date((feedTimestamp || lastSuccessMs / 1000) * 1000).toLocaleTimeString()} · refreshes every 30 s`;
+    html += `<span class="ok">${liveBuses.length} buses live</span> (${freshCount} reporting) · feed ${new Date((feedTimestamp || lastSuccessMs / 1000) * 1000).toLocaleTimeString()} · every 30 s`;
   }
   if (staleWarning) html += `<br><span class="warn">Showing older data: ${escapeHtml(staleWarning)}</span>`;
   if (lastErrorText) html += `<br><span class="bad">${escapeHtml(lastErrorText)}</span>`;
   byId('statusText').innerHTML = html || 'Loading…';
+  if (typeof refreshSheetSize === 'function') refreshSheetSize(); // the header may have become taller/shorter
 }
 
 // ---------- the bus list (select panel) ----------
@@ -374,7 +525,8 @@ function renderBusList() {
       button.className = 'bus-item' + (bus.key === selectedBusKey ? ' selected' : '');
       button.innerHTML =
         `<span class="bus-text">${escapeHtml(bus.plate || bus.id || bus.key)}`
-        + `<small>${bus.speedKmPerHour != null ? bus.speedKmPerHour + ' km/h' : 'speed n/a'}${bus.stopName ? ' · ' + escapeHtml(bus.stopName) : ''}</small></span>`;
+        + `<small>${bus.speedKmPerHour != null ? bus.speedKmPerHour + ' km/h' : 'speed n/a'}${bus.stopName ? ' · ' + escapeHtml(bus.stopName) : ''}`
+        + `${bus.direction && !bus.direction.certain ? ' · best guess: ' + escapeHtml(bus.direction.headsign) : ''}</small></span>`;
       button.onclick = () => selectBus(bus.key, true);
       listElement.appendChild(button);
     });
@@ -387,7 +539,7 @@ function drawOtherBuses() {
   if (activeTab !== 'buses' || !byId('showOtherBuses').checked) return;
   liveBuses.forEach((bus) => {
     if (bus.key === selectedBusKey) return;
-    L.circleMarker([bus.lat, bus.lon], { radius: 6, color: '#fff', weight: 2, fillColor: colorForRoute(bus.routeName), fillOpacity: 0.95 })
+    L.circleMarker([bus.lat, bus.lon], { radius: IS_TOUCH ? 9 : 6, color: '#fff', weight: 2, fillColor: colorForRoute(bus.routeName), fillOpacity: 0.95 })
       .bindTooltip(escapeHtml(`${bus.routeName || '?'} · ${bus.plate || bus.id || ''}`))
       .on('click', () => selectBus(bus.key, false))
       .addTo(otherBusesLayer);
@@ -396,6 +548,8 @@ function drawOtherBuses() {
 
 // ---------- selecting a bus ----------
 async function selectBus(busKey, zoomToBus) {
+  ensureSheetAtLeast('half');
+  if (phoneQuery.matches) byId('busesTab').scrollTop = 0; // the bus's details are the first thing in the column
   selectedBusKey = busKey;
   addressLookup = null; // a new bus needs a new address
   busDetail = null;
@@ -483,7 +637,7 @@ function drawSelectedBus(zoomToBus) {
   // Zoom so the bus and its next three stops are visible.
   if (zoomToBus) {
     const pointsToShow = [[bus.lat, bus.lon], ...busDetail.nextStops.slice(0, 3).filter((s) => s.lat != null).map((s) => [s.lat, s.lon])];
-    map.fitBounds(L.latLngBounds(pointsToShow).pad(0.5), { maxZoom: 16 });
+    fitMap(L.latLngBounds(pointsToShow).pad(0.5), { maxZoom: 16 });
   }
 }
 
@@ -495,13 +649,15 @@ function renderBusDetail() {
 
   // Title
   let html = `<h2><span class="route-badge" style="background:${colorForRoute(routeName)}">${escapeHtml(routeName || '?')}</span> ${escapeHtml(bus.plate || bus.id || bus.key)}</h2>`;
-  html += `<div class="subtle">${trip ? 'To ' + escapeHtml(trip.headsign) : 'Route could not be determined'}`;
-  if (trip && trip.directionCertain === false) html += '<span class="pill" title="The trip id and the way the bus is moving disagree, or the two directions are too close to tell apart. This bus is not used in Directions.">direction unclear</span>';
+  const directionUnclear = trip && trip.directionCertain === false;
+  html += `<div class="subtle">${!trip ? 'Route could not be determined' : directionUnclear ? 'Direction unclear · best guess: <b>' + escapeHtml(trip.headsign) + '</b>' : 'To ' + escapeHtml(trip.headsign)}`;
+  if (directionUnclear) { /* said above, in words */ }
   else if (trip && trip.confidence === 'heading-corrected') html += '<span class="pill" title="The feed\'s trip said the other direction, but the bus is moving this way">direction corrected from movement</span>';
   else if (trip && trip.confidence !== 'exact') {
     html += `<span class="pill" title="The trip id did not match the timetable, so route/direction were worked out from position">${trip.confidence === 'route' ? 'route matched' : 'direction inferred'}</span>`;
   }
   html += '</div>';
+  if (directionUnclear) html += '<div class="warn" style="font-size:12px;margin-top:4px">The stops and times below assume the guess, so they may be for the other direction. It becomes clear once the bus has moved a little. This bus is not offered in Directions.</div>';
 
   // Location
   html += '<div class="section"><h3>Location</h3>';
@@ -579,7 +735,7 @@ function usageTable(categories) {
 }
 
 async function renderUsagePanel() {
-  if (!byId('usagePanel').open || !backend) return; // only work when the panel is open
+  if (byId('menuPanel').hidden || !byId('usagePanel').open || !backend) return; // only work while the menu is open (it asks the server for numbers)
   const { formatBytes } = PenangLib.usage;
   const snapshot = backend.usage.snapshot();
   const minutesOpen = Math.max(1, Math.round((snapshot.nowMs - snapshot.startedAtMs) / 60000));
@@ -652,6 +808,7 @@ function setActiveTab(tabName) {
   // Clear the other tabs' drawings.
   [selectedRouteLayer, routeStopsLayer, selectedBusLayer, otherBusesLayer, plannerLayer, directionsLayer].forEach((layer) => layer.clearLayers());
   stopPicking();
+  ensureSheetAtLeast('half');
 
   if (tabName === 'buses') {
     drawOtherBuses();
@@ -755,6 +912,7 @@ function choosePoint(side, point) {
   directions.suggestions[side] = [];
   byId(side + 'Suggestions').innerHTML = '';
   stopPicking();
+  ensureSheetAtLeast('half');
   drawDirections(true);
   runDirections(true);
 }
@@ -784,12 +942,15 @@ function startPicking(side) {
   byId('toPick').classList.toggle('active', side === 'to');
   map.getContainer().style.cursor = 'crosshair';
   setDirectionsHint(`Tap the map to set the <b>${side === 'from' ? 'start' : 'destination'}</b>.`);
+  showMapToast(`Tap the map to set the ${side === 'from' ? 'start' : 'destination'}`, stopPicking);
+  setSheet('peek'); // get the sheet out of the way so the whole map can be tapped
 }
 function stopPicking() {
   directions.picking = null;
   byId('fromPick').classList.remove('active');
   byId('toPick').classList.remove('active');
   if (map.getContainer()) map.getContainer().style.cursor = '';
+  hideMapToast();
 }
 
 // ---- asking for the buses ----
@@ -903,7 +1064,7 @@ function drawDirections(zoomToResult) {
       bounds.push([row.lat, row.lon]);
     }
   }
-  if (zoomToResult && bounds.length >= 2) map.fitBounds(L.latLngBounds(bounds).pad(0.15), { maxZoom: 16 });
+  if (zoomToResult && bounds.length >= 2) fitMap(L.latLngBounds(bounds).pad(0.15), { maxZoom: 16 });
   else if (zoomToResult && bounds.length === 1) map.setView(bounds[0], 15);
 }
 
@@ -1008,7 +1169,7 @@ function drawJourney(journey, zoomToJourney) {
 
   if (zoomToJourney) {
     const points = journey.stops.filter((s) => s.lat != null).map((s) => [s.lat, s.lon]);
-    if (points.length) map.fitBounds(L.latLngBounds(points).pad(0.2));
+    if (points.length) fitMap(L.latLngBounds(points).pad(0.2), {});
   }
 }
 

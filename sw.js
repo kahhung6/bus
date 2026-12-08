@@ -7,7 +7,7 @@
  *   - map tiles       OpenStreetMap forbids offline/bulk tile storage; the browser's normal HTTP cache is enough
  * Note: browsers only run service workers on https:// or http://localhost.
  */
-const CACHE_NAME = 'penang-bus-v8';
+const CACHE_NAME = 'penang-bus-v10';
 const APP_FILES = ['./', 'index.html', 'backend.js', 'data.json', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'lib/geo.js', 'lib/gtfsrt.js', 'lib/core.js', 'lib/geocoder.js', 'lib/feed.js', 'lib/usage.js'];
 
